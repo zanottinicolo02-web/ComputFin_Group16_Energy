@@ -1,0 +1,9 @@
+# MATLAB generated / cache files
+MathWorks/
+data/DATA_WTI_cache.mat
+*.asv
+*.m~
+*.mex*
+
+# macOS metadata
+.DS_Store

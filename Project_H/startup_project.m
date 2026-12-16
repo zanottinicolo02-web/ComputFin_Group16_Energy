@@ -1,0 +1,26 @@
+function startup_project()
+% STARTUP_PROJECT Add all project library folders to the MATLAB path.
+
+rootDir = fileparts(mfilename('fullpath'));
+folders = { ...
+    'bachelier', ...
+    'additive_model', ...
+    'data', ...
+    'calibration', ...
+    'montecarlo', ...
+    'benchmarks', ...
+    'utils' ...
+};
+
+for i = 1:numel(folders)
+    p = fullfile(rootDir, folders{i});
+    if isfolder(p)
+        addpath(p);
+    end
+end
+
+figDir = fullfile(rootDir, 'figures');
+if ~isfolder(figDir)
+    mkdir(figDir);
+end
+end
