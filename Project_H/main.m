@@ -64,18 +64,22 @@ sig_v = 14.0; t_v = 0.55; B0_v = 0.9996;
 eta_v = -0.55; k_v = 0.90;
 xGrid_v = linspace(-30, 30, 121)';
 
-% 1) Single-FFT Bachelier-Lewis pricing (timed over 50 runs for stable average)
+% 1) Single-FFT Bachelier-Lewis pricing (warm-up + average over nRep runs)
 nRep = 50;
+[cFFT, fftInfo] = bachelier_lewis_fft(xGrid_v, t_v, sig_v, eta_v, k_v, alpha, B0_v); % warm-up
 tic;
 for r = 1:nRep
-    [cFFT, fftInfo] = bachelier_lewis_fft(xGrid_v, t_v, sig_v, eta_v, k_v, alpha, B0_v);
+    cFFT = bachelier_lewis_fft(xGrid_v, t_v, sig_v, eta_v, k_v, alpha, B0_v);
 end
 timeFFT = toc / nRep;
 
-% 2) Real-space formula (Eq. 9) validation
+% 2) Real-space formula (Eq. 9) validation (warm-up + average over nRep runs)
+cReal = additive_call_realspace(xGrid_v, t_v, sig_v, eta_v, k_v, alpha, B0_v, 'C'); % warm-up
 tic;
-cReal = additive_call_realspace(xGrid_v, t_v, sig_v, eta_v, k_v, alpha, B0_v, 'C');
-timeReal = toc;
+for r = 1:nRep
+    cReal = additive_call_realspace(xGrid_v, t_v, sig_v, eta_v, k_v, alpha, B0_v, 'C');
+end
+timeReal = toc / nRep;
 
 errAbs = abs(cFFT - cReal);
 errRel = errAbs ./ max(cReal, 1e-12);
@@ -84,7 +88,8 @@ fprintf('FFT parameters: N = 2^%d = %d, a_norm = %.4f (strip [%.4f, %.4f]), a_x 
     fftInfo.M, fftInfo.N, fftInfo.a_norm, -fftInfo.pPlus_z, fftInfo.pMinus_z, fftInfo.a_x);
 fprintf('Grid spacing  : dxi = %.5f, dy = %.5f, xiMax = %.2f, yMax = %.2f\n', ...
     fftInfo.dxi, fftInfo.dy, fftInfo.xiMax, fftInfo.yMax);
-fprintf('Validation vs real-space (Eq. 9) over %d strikes in [-30, 30]:\n', numel(xGrid_v));
+fprintf('Validation vs real-space (Eq. 9) over %d strikes in [-30, 30] (avg of %d warm runs):\n', ...
+    numel(xGrid_v), nRep);
 fprintf('  Max absolute error : %.3e USD\n', max(errAbs));
 fprintf('  Max relative error : %.3e\n', max(errRel));
 fprintf('  Time (1 FFT)       : %.4f ms\n', timeFFT * 1e3);
@@ -107,17 +112,7 @@ for idx = 1:numel(kLimitVals)
     fprintf('  %-12.1e  %-16.3e  %-14.4f\n', kv, maxDiffBach(idx), timeLimit(idx));
 end
 
-fig2 = figure('Name', 'Point ii: Bachelier-Lewis Validation', 'Position', [80 80 1050 420]);
-subplot(1, 2, 1);
-semilogy(xGrid_v, max(errAbs, 1e-16), 'b-', 'LineWidth', 1.4);
-grid on; xlabel('Moneyness x = K - F_0 [USD]'); ylabel('|C_{FFT} - C_{real}| [USD]');
-title('Bachelier-Lewis FFT vs Real-Space (Eq. 9)');
-
-subplot(1, 2, 2);
-loglog(kLimitVals, maxDiffBach, 'ro-', 'LineWidth', 1.5, 'MarkerFaceColor', 'r');
-grid on; xlabel('k'); ylabel('max_x |C_{FFT}(x; k) - C_b(x)| [USD]');
-title('Convergence to Bachelier Formula as k \rightarrow 0^+');
-save_project_figure(fig2, 'fig_ii_lewis_validation.png');
+plot_lewis_validation(xGrid_v, errAbs, kLimitVals, maxDiffBach);
 
 %% ========================================================================
 %  POINT iii: Normal Implied Volatility & I0, I0', I0'' (Eq. 14)
@@ -149,34 +144,7 @@ fprintf('  I0''''       %+.10f   %+.10f     %.3e     %+.10f     %.3e\n', ...
     I0pp_an, I0pp_fd, abs(I0pp_an - I0pp_fd), I0pp_fft, abs(I0pp_an - I0pp_fft));
 
 % Parameter roles: sigma_t (level), eta (skew), k (convexity)
-yPlot = linspace(-3, 3, 121)';
-fig3 = figure('Name', 'Point iii: Smile Parameter Sensitivity', 'Position', [80 80 1200 380]);
-
-subplot(1, 3, 1); hold on; grid on;
-for sVal = [10, 15, 20]
-    xP = yPlot * sVal * sqrt(t_v);
-    I_y = additive_implied_vol(yPlot, eta_v, k_v, alpha, 'y');
-    plot(xP, sVal * I_y, 'LineWidth', 1.5, 'DisplayName', sprintf('\\sigma_t = %g', sVal));
-end
-xlabel('x = K - F_0 [USD]'); ylabel('$\mathcal{I}_t(x)$ [USD/$\sqrt{\mathrm{yr}}$]', 'Interpreter', 'latex');
-title('\sigma_t Controls Level'); legend('Location', 'best');
-
-subplot(1, 3, 2); hold on; grid on;
-for eVal = [-1.0, 0.0, 1.0]
-    I_y = additive_implied_vol(yPlot, eVal, 0.8, alpha, 'y');
-    plot(yPlot, I_y, 'LineWidth', 1.5, 'DisplayName', sprintf('\\eta = %+.1f', eVal));
-end
-xlabel('y = x / (\sigma_t \surd t)'); ylabel('I(y)');
-title('\eta Controls Skew (Symmetry)'); legend('Location', 'best');
-
-subplot(1, 3, 3); hold on; grid on;
-for kVal = [0.05, 0.5, 1.5, 3.0]
-    I_y = additive_implied_vol(yPlot, 0.0, kVal, alpha, 'y');
-    plot(yPlot, I_y, 'LineWidth', 1.5, 'DisplayName', sprintf('k = %.2f', kVal));
-end
-xlabel('y = x / (\sigma_t \surd t)'); ylabel('I(y)');
-title('k Controls Convexity (Vol-of-Vol)'); legend('Location', 'best');
-save_project_figure(fig3, 'fig_iii_smile_sensitivity.png');
+plot_smile_sensitivity(t_v, eta_v, k_v, alpha);
 
 %% ========================================================================
 %  POINT iv: Cascade Calibration, Steps 1-2 (Value Date: 29 April 2020)
@@ -200,24 +168,7 @@ fprintf('Check (sigma_t^ATM)^2 * t strictly increasing (calib 8 expiries) : %d\n
 fprintf('Total OTM quotes (calib expiries): %d (all), %d (|x| <= 30 USD).\n', ...
     height(surf29.allOTM), height(surf29.calibOTM));
 
-fig4 = figure('Name', 'Point iv: Option-Implied Rates & ATM Term Structure', 'Position', [80 80 1200 380]);
-subplot(1, 3, 1); hold on; grid on;
-plot(surf29.allExpiries.t, surf29.allExpiries.rImplied * 100, 'gs--', 'LineWidth', 1.5, 'MarkerFaceColor', 'g', 'DisplayName', 'Option-implied rate');
-yline(effr * 100, 'b-', 'LineWidth', 1.5, 'DisplayName', 'EFFR (~0.05%)');
-xlabel('Time to maturity t [yr]'); ylabel('Continuously compounded rate [%]');
-title('Option-Implied Rates vs EFFR (cf. Fig. 6)'); legend('Location', 'best');
-
-subplot(1, 3, 2); hold on; grid on;
-plot(surf29.allExpiries.t, surf29.allExpiries.sigmaATM, 'ro-', 'LineWidth', 1.5, 'MarkerFaceColor', 'r', 'DisplayName', 'All expiries');
-plot(surf29.calibExpiries.t, surf29.calibExpiries.sigmaATM, 'bs-', 'LineWidth', 1.5, 'MarkerFaceColor', 'b', 'DisplayName', 'Calibrated (excl. JUN20)');
-xlabel('Time to maturity t [yr]'); ylabel('\sigma_t^{ATM} [USD/\surd yr]');
-title('ATM Normal Volatility Term Structure'); legend('Location', 'best');
-
-subplot(1, 3, 3); hold on; grid on;
-plot([0; surf29.calibExpiries.t], [0; totVarCalib], 'bo-', 'LineWidth', 1.5, 'MarkerFaceColor', 'b');
-xlabel('Time to maturity t [yr]'); ylabel('(\sigma_t^{ATM})^2 t [USD^2]');
-title('ATM Total Variance (Strictly Increasing)');
-save_project_figure(fig4, 'fig_iv_rates_and_atm.png');
+plot_rates_and_atm(surf29, effr);
 
 %% ========================================================================
 %  POINT v: Initial Guesses from Tails (Prop. 2.9) and ATM (Prop. 2.8)
@@ -258,38 +209,7 @@ fprintf('  Unconstrained           : c0 = %.5f, s1 = %+.5f, s2 = %+.5f, R^2 = %.
     atmGuess.unconstrained.R2, atmGuess.unconstrained.eta, atmGuess.unconstrained.k);
 
 % Diagnostic plots for Point v (pooled smile on chi axis, tail linearity, ATM fit)
-fig5 = figure('Name', 'Point v: Initial Guesses (Tails vs ATM)', 'Position', [60 60 1250 400]);
-
-subplot(1, 3, 1); hold on; grid on;
-scatter(surf29.allOTM.chi, surf29.allOTM.Ihat.^2, 16, 'k', 'filled', 'MarkerFaceAlpha', 0.45, 'DisplayName', 'Market OTM quotes');
-chiR = linspace(1, tailGuess.maxChiRight, 50);
-chiL = linspace(-tailGuess.maxChiLeft, -1, 50);
-plot(chiR, tailGuess.withIntercept.cPlus  + tailGuess.withIntercept.betaPlus  * abs(chiR), 'r-',  'LineWidth', 1.8, 'DisplayName', 'OLS w/ intercept');
-plot(chiL, tailGuess.withIntercept.cMinus + tailGuess.withIntercept.betaMinus * abs(chiL), 'r-',  'LineWidth', 1.8, 'HandleVisibility', 'off');
-plot(chiR, tailGuess.noIntercept.betaPlus  * abs(chiR), 'b--', 'LineWidth', 1.6, 'DisplayName', 'OLS no intercept');
-plot(chiL, tailGuess.noIntercept.betaMinus * abs(chiL), 'b--', 'LineWidth', 1.6, 'HandleVisibility', 'off');
-xlabel('$\chi = x / (\sigma_t^{\mathrm{ATM}}\sqrt{t})$', 'Interpreter', 'latex');
-ylabel('$\hat{I}(\chi)^2$', 'Interpreter', 'latex');
-title('Tail Regression on $|\chi| \ge 1$', 'Interpreter', 'latex'); legend('Location', 'best');
-
-subplot(1, 3, 2); hold on; grid on;
-maskTail = abs(surf29.allOTM.chi) >= 1;
-scatter(surf29.allOTM.chi(maskTail), (surf29.allOTM.Ihat(maskTail).^2) ./ abs(surf29.allOTM.chi(maskTail)), ...
-    16, 'k', 'filled', 'MarkerFaceAlpha', 0.5, 'DisplayName', '$\hat{I}^2 / |\chi|$ (market)');
-yline(tailGuess.withIntercept.betaPlus,  'r-',  'LineWidth', 1.4, 'DisplayName', '$\beta^+$ (w/ int)');
-yline(tailGuess.withIntercept.betaMinus, 'b--', 'LineWidth', 1.4, 'DisplayName', '$\beta^-$ (w/ int)');
-xlabel('$\chi$', 'Interpreter', 'latex'); ylabel('$\hat{I}(\chi)^2 / |\chi|$', 'Interpreter', 'latex');
-title('Asymptotic Regime Check'); legend('Location', 'best', 'Interpreter', 'latex');
-
-subplot(1, 3, 3); hold on; grid on;
-maskATM = abs(surf29.allOTM.chi) <= 0.75;
-scatter(surf29.allOTM.chi(maskATM), surf29.allOTM.Ihat(maskATM), 18, 'k', 'filled', 'MarkerFaceAlpha', 0.5, 'DisplayName', 'Market (|\chi| \leq 0.75)');
-chiATM = linspace(-0.75, 0.75, 100);
-plot(chiATM, 1 + atmGuess.skew * chiATM + 0.5 * atmGuess.curvature * chiATM.^2, 'm-', 'LineWidth', 1.8, 'DisplayName', 'Quadratic fit (ATM)');
-plot(chiATM, additive_implied_vol(chiATM, atmGuess.eta, atmGuess.k, alpha, 'chi'), 'b--', 'LineWidth', 1.5, 'DisplayName', 'Model at ATM guess');
-xlabel('$\chi$', 'Interpreter', 'latex'); ylabel('$\hat{I}(\chi)$', 'Interpreter', 'latex');
-title('ATM Expansion Fit (Prop. 2.8)'); legend('Location', 'best');
-save_project_figure(fig5, 'fig_v_initial_guesses.png');
+plot_initial_guesses(surf29.allOTM, tailGuess, atmGuess, alpha);
 
 %% ========================================================================
 %  POINT vi: Cascade Calibration, Step 3 (Optimization & Smile Fit)
@@ -321,6 +241,17 @@ calSummaryTbl = cell2table(summaryRows, 'VariableNames', ...
     {'StartPoint','eta0','k0','RMSE_Init','eta_Star','k_Star','RMSE_Final','nFevals','Time_s'});
 disp(calSummaryTbl);
 
+% Verify that all starting points converge to the same optimum
+etaSpread  = max(calSummaryTbl.eta_Star)   - min(calSummaryTbl.eta_Star);
+kSpread    = max(calSummaryTbl.k_Star)     - min(calSummaryTbl.k_Star);
+rmseSpread = max(calSummaryTbl.RMSE_Final) - min(calSummaryTbl.RMSE_Final);
+fprintf('Convergence spread across %d starting points:\n', nStarts);
+fprintf('  max - min | eta* : %.3e (range [%+.8f, %+.8f])\n', ...
+    etaSpread, min(calSummaryTbl.eta_Star), max(calSummaryTbl.eta_Star));
+fprintf('  max - min | k*   : %.3e (range [%.8f, %.8f])\n', ...
+    kSpread, min(calSummaryTbl.k_Star), max(calSummaryTbl.k_Star));
+fprintf('  max - min | RMSE : %.3e USD\n\n', rmseSpread);
+
 % Select best calibrated parameters (all starting points converge to same optimum)
 [~, bestIdx] = min(calSummaryTbl.RMSE_Final);
 cal29 = calResults{bestIdx};
@@ -336,62 +267,7 @@ fprintf('Calibrated additive Bachelier (alpha = %.1f): eta* = %+.6f, k* = %.6f, 
 fprintf('Check sigma_t^2 * t strictly increasing: %d\n', all(diff(totalVar_calib) > 0));
 disp(cal29.rmsePerExpiry);
 
-% Plot 1: Objective function (RMSE) in the (eta, ln k) plane
-etaGrid = linspace(etaStar - 1.5, etaStar + 1.5, 45);
-lnkGrid = linspace(log(kStar) - 1.8, log(kStar) + 1.8, 45);
-[EE, LL] = meshgrid(etaGrid, lnkGrid);
-Z_rmse = zeros(size(EE));
-fastFFT = struct('M', 11);
-for i = 1:numel(EE)
-    [~, Z_rmse(i)] = calibration_objective(EE(i), exp(LL(i)), surf29.calibOTM, alpha, fastFFT);
-end
-
-fig6a = figure('Name', 'Point vi: Objective Function in (eta, ln k) Plane', 'Position', [80 80 760 540]);
-contourf(EE, LL, log10(Z_rmse), 28, 'LineColor', 'none'); colorbar; hold on;
-contour(EE, LL, Z_rmse, [cal29.rmseFinal*1.05, cal29.rmseFinal*1.2, cal29.rmseFinal*1.5, ...
-    cal29.rmseFinal*2, cal29.rmseFinal*3], 'w-', 'LineWidth', 0.9, 'ShowText', 'on');
-plot(etaStar, log(kStar), 'rp', 'MarkerSize', 14, 'MarkerFaceColor', 'r', 'DisplayName', 'Calibrated optimum');
-markers = {'go','cs','md','ko'};
-for s = 1:nStarts
-    plot(starts{s, 2}, log(starts{s, 3}), markers{s}, 'MarkerSize', 9, 'LineWidth', 1.8, ...
-        'DisplayName', starts{s, 1});
-end
-xlabel('\eta'); ylabel('ln(k)');
-title('Cascade Calibration Objective log_{10}(RMSE) in (\eta, ln k) Plane');
-legend('Location', 'best'); grid on;
-save_project_figure(fig6a, 'fig_vi_objective_landscape.png');
-
-% Plot 2: RMSE per expiry (cf. Fig. 9)
-fig6b = figure('Name', 'Point vi: RMSE per Expiry', 'Position', [80 80 720 420]);
-plot(cal29.rmsePerExpiry.t, cal29.rmsePerExpiry.RMSE, 'bo-', 'LineWidth', 1.6, 'MarkerFaceColor', 'b');
-grid on; xlabel('Time to maturity t [yr]'); ylabel('RMSE [USD]');
-title('Additive Bachelier Calibration RMSE per Expiry (29 April 2020, cf. Fig. 9)');
-text(cal29.rmsePerExpiry.t, cal29.rmsePerExpiry.RMSE + 0.005, cal29.rmsePerExpiry.CODE, ...
-    'HorizontalAlignment', 'center', 'FontSize', 8);
-save_project_figure(fig6b, 'fig_vi_rmse_per_expiry.png');
-
-% Plot 3: Model vs Market Smiles for all 8 calibrated expiries (cf. Fig. 8)
-fig6c = figure('Name', 'Point vi: Model vs Market Smiles (cf. Fig. 8)', 'Position', [40 40 1300 700]);
-nCalExp = numel(surf29.calibDetails);
-for i = 1:nCalExp
-    det = surf29.calibDetails(i);
-    otm30 = det.otm(abs(det.otm.x) <= 30, :);
-    xLine = linspace(min(otm30.x), max(otm30.x), 80)';
-    chiLine = xLine / (det.sigmaATM * sqrt(det.t));
-    ivMod = det.sigmaATM * additive_implied_vol(chiLine, etaStar, kStar, alpha, 'chi');
-
-    subplot(2, 4, i); hold on; grid on;
-    plot(otm30.x, otm30.IV, 'r-', 'LineWidth', 1.6, 'DisplayName', 'Market');
-    plot(xLine, ivMod, 'b.', 'MarkerSize', 9, 'DisplayName', 'Additive Bach.');
-    xlim([-30, 30]);
-    xlabel('x [USD]'); ylabel('$\mathcal{I}_t(x)$', 'Interpreter', 'latex');
-    title(sprintf('%s (t=%.2f yr, RMSE=%.3f)', det.code, det.t, cal29.rmsePerExpiry.RMSE(i)));
-    if i == 1
-        legend('Location', 'best');
-    end
-end
-sgtitle('Model vs Market Normal Implied Volatility Smiles (29 April 2020, cf. Fig. 8)');
-save_project_figure(fig6c, 'fig_vi_model_vs_market_smiles.png');
+plot_calibration_diagnostics(surf29, cal29, starts, alpha);
 
 %% ========================================================================
 %  POINT vii: Fast Monte Carlo Simulation (Azzone & Baviera 2023)
@@ -455,22 +331,7 @@ fprintf('  Max |MC - Exact| : %.5f USD (max |z-score| = %.2f)\n', max(abs(mcPric
 fprintf('  Sample E[f_T] = %+.5f (exact 0), Sample Std(f_T) = %.4f (exact %.4f)\n', ...
     mean(fT_DEC20), std(fT_DEC20), sqrt(totalVar_calib(idxDEC20) * (1 + kStar * etaStar^2)));
 
-fig7 = figure('Name', 'Point vii: DEC20 MC Repricing Check', 'Position', [80 80 1050 420]);
-subplot(1, 2, 1); hold on; grid on;
-plot(dec20OTM30.x, exactDEC20, 'b-', 'LineWidth', 1.6, 'DisplayName', 'Exact (Bachelier-Lewis FFT)');
-errorbar(dec20OTM30.x(1:3:end), mcPrices(1:3:end), zCrit95 * mcSE(1:3:end), 'ro', ...
-    'MarkerSize', 4, 'DisplayName', 'MC (95% CI, every 3rd strike)');
-xlabel('Moneyness x = K - F_0 [USD]'); ylabel('OTM Option Price [USD]');
-title('DEC20 European OTM Options: Exact vs Fast MC'); legend('Location', 'best');
-
-subplot(1, 2, 2); hold on; grid on;
-plot(dec20OTM30.x, mcPrices - exactDEC20, 'b.-', 'LineWidth', 1.2, 'DisplayName', 'MC - Exact');
-plot(dec20OTM30.x,  zCrit95 * mcSE, 'r--', 'LineWidth', 1.2, 'DisplayName', '\pm 95% CI band');
-plot(dec20OTM30.x, -zCrit95 * mcSE, 'r--', 'LineWidth', 1.2, 'HandleVisibility', 'off');
-yline(0, 'k:');
-xlabel('Moneyness x = K - F_0 [USD]'); ylabel('MC - Exact [USD]');
-title(sprintf('Pricing Error & 95%% CI (Coverage: %.1f%%)', 100 * mean(inCI))); legend('Location', 'best');
-save_project_figure(fig7, 'fig_vii_mc_repricing_dec20.png');
+plot_mc_repricing(dec20OTM30.x, exactDEC20, mcPrices, mcSE, zCrit95, inCI);
 
 %% ========================================================================
 %  POINT viii: Average Price Call on DEC20 Futures (with Control Variate)
@@ -503,21 +364,7 @@ fprintf('DEC20 synthetic forward F0 = %.4f USD, B0 = %.6f, Bachelier Std(A) = %.
     F0_DEC20, B0_DEC20, stdA_Bach);
 disp(asianCompDEC20(:, {'Strike','Moneyness','MC_Crude','SE_Crude','MC_CV','SE_CV','VRF','Bachelier_Closed','Diff_Add_vs_Bach'}));
 
-fig8 = figure('Name', 'Point viii: DEC20 Average Price Call', 'Position', [80 80 1050 420]);
-subplot(1, 2, 1); hold on; grid on;
-plot(xAsian, asianCompDEC20.MC_CV, 'bo-', 'LineWidth', 1.6, 'MarkerFaceColor', 'b', 'DisplayName', 'Additive Bachelier (MC-CV)');
-plot(xAsian, asianCompDEC20.Bachelier_Closed, 'rs--', 'LineWidth', 1.5, 'MarkerFaceColor', 'r', 'DisplayName', 'Bachelier (time-dep ATM vol)');
-plot(xAsian, euroExactDEC20, 'k:', 'LineWidth', 1.4, 'DisplayName', 'European Call (Additive Bach.)');
-xlabel('Moneyness K - F_0 [USD]'); ylabel('Call Price [USD]');
-title('DEC20 Average Price Call vs Bachelier & European'); legend('Location', 'best');
-
-subplot(1, 2, 2); hold on; grid on;
-bar(xAsian, asianCompDEC20.Diff_Add_vs_Bach, 0.5, 'FaceColor', [0.2 0.45 0.8]);
-errorbar(xAsian, asianCompDEC20.Diff_Add_vs_Bach, zCrit95 * asianCompDEC20.SE_CV, 'k.', 'LineWidth', 1.3);
-yline(0, 'k-');
-xlabel('Moneyness K - F_0 [USD]'); ylabel('Additive - Bachelier [USD]');
-title('Price Difference: Additive Bachelier minus Time-Dep Bachelier');
-save_project_figure(fig8, 'fig_viii_asian_dec20.png');
+plot_asian_dec20(xAsian, asianCompDEC20, euroExactDEC20, zCrit95);
 
 %% ========================================================================
 %  POINT ix [Facultative]: Negative Prices (JUN20, SEP20, DEC20)
@@ -541,17 +388,7 @@ negTbl = cell2table(negRows, 'VariableNames', ...
      'Put0_Add_USD','Put0_Bach_USD','Put0_Black_USD'});
 disp(negTbl);
 
-fig9 = figure('Name', 'Point ix: Negative Price Probabilities & K=0 Put', 'Position', [80 80 1000 400]);
-subplot(1, 2, 1);
-bar(categorical(negTbl.CODE, negTbl.CODE), [negTbl.ProbNeg_Add_Pct, negTbl.ProbNeg_Bach_Pct]);
-grid on; ylabel('P(F_T < 0) [%]'); title('Probability of Negative Futures at Expiry');
-legend({'Additive Bachelier', 'Bachelier (ATM vol)'}, 'Location', 'best');
-
-subplot(1, 2, 2);
-bar(categorical(negTbl.CODE, negTbl.CODE), [negTbl.Put0_Add_USD, negTbl.Put0_Bach_USD]);
-grid on; ylabel('Put Price at K = 0 [USD]'); title('Zero-Strike Put Option Value');
-legend({'Additive Bachelier', 'Bachelier (ATM vol)'}, 'Location', 'best');
-save_project_figure(fig9, 'fig_ix_negative_prices.png');
+plot_negative_prices(negTbl);
 
 %% ========================================================================
 %  POINT x [Facultative]: Benchmarks (alpha=0, Levy Bachelier, Slice-by-Slice)
@@ -583,70 +420,6 @@ disp(benchTbl);
 fprintf('\nSlice-by-slice parameters (alpha = 1/2):\n');
 disp(slice_a5.slices);
 
-% Plot 1: ATM Vol comparison (cf. Fig. 7) & RMSE per expiry (cf. Fig. 9)
-fig10a = figure('Name', 'Point x: Benchmarks ATM Vol & RMSE (cf. Figs. 7 & 9)', 'Position', [80 80 1100 430]);
-subplot(1, 2, 1); hold on; grid on;
-tExp = surf29.calibExpiries.t;
-plot(tExp, surf29.calibExpiries.sigmaATM, 'rs-', 'LineWidth', 1.8, 'MarkerSize', 7, 'DisplayName', 'Market ATM vol');
-plot(tExp, surf29.calibExpiries.sigmaATM, 'bo',  'LineWidth', 1.2, 'MarkerSize', 5, 'DisplayName', 'Additive Bach. (exact)');
-plot(tExp, levy_a5.rmsePerExpiry.modelATMVol, 'k--', 'LineWidth', 1.6, 'DisplayName', 'Levy Bachelier (\alpha=1/2)');
-plot(tExp, levy_a0.rmsePerExpiry.modelATMVol, 'm:',  'LineWidth', 1.6, 'DisplayName', 'Levy Bachelier (\alpha=0)');
-xlabel('Time to maturity t [yr]'); ylabel('ATM Normal Vol [USD/\surd yr]');
-title('ATM Volatility Term Structure (cf. Fig. 7)'); legend('Location', 'best');
-
-subplot(1, 2, 2); hold on; grid on;
-plot(tExp, cal29.rmsePerExpiry.RMSE,     'bo-',  'LineWidth', 1.6, 'MarkerFaceColor', 'b', 'DisplayName', 'Additive Bach. (\alpha=1/2)');
-plot(tExp, cal29_a0.rmsePerExpiry.RMSE,  'cs--', 'LineWidth', 1.4, 'DisplayName', 'Additive Bach. (\alpha=0)');
-plot(tExp, slice_a5.slices.RMSE,         'g^-.', 'LineWidth', 1.5, 'DisplayName', 'Slice-by-Slice (\alpha=1/2)');
-plot(tExp, levy_a5.rmsePerExpiry.RMSE,   'k--',  'LineWidth', 1.6, 'DisplayName', 'Levy Bachelier (\alpha=1/2)');
-xlabel('Time to maturity t [yr]'); ylabel('RMSE [USD]');
-title('RMSE per Expiry Comparison (cf. Fig. 9)'); legend('Location', 'best');
-save_project_figure(fig10a, 'fig_x_benchmarks_rmse_atm.png');
-
-% Plot 2: Slice-by-slice (eta_t, k_t) vs Additive Bachelier (eta, k) (cf. Fig. 10)
-fig10b = figure('Name', 'Point x: Slice-by-Slice vs Additive Parameters (cf. Fig. 10)', 'Position', [80 80 780 560]);
-subplot(2, 1, 1); hold on; grid on;
-yline(etaStar, 'b-', 'LineWidth', 1.8, 'DisplayName', 'Additive Bachelier \eta');
-plot(tExp, slice_a5.slices.eta, 'gs--', 'LineWidth', 1.5, 'MarkerFaceColor', 'g', 'DisplayName', 'Slice-by-Slice \eta_t');
-xlabel('t [yr]'); ylabel('\eta'); title('Parameter \eta: Additive vs Slice-by-Slice (cf. Fig. 10)');
-legend('Location', 'best');
-
-subplot(2, 1, 2); hold on; grid on;
-yline(kStar, 'b-', 'LineWidth', 1.8, 'DisplayName', 'Additive Bachelier k');
-plot(tExp, slice_a5.slices.k, 'gs--', 'LineWidth', 1.5, 'MarkerFaceColor', 'g', 'DisplayName', 'Slice-by-Slice k_t');
-xlabel('t [yr]'); ylabel('k'); title('Parameter k: Additive vs Slice-by-Slice (cf. Fig. 10)');
-legend('Location', 'best');
-save_project_figure(fig10b, 'fig_x_slice_params.png');
-
-% Plot 3: Model smiles comparison across all 8 expiries (cf. Fig. 8)
-fig10c = figure('Name', 'Point x: Benchmark Smiles (cf. Fig. 8)', 'Position', [40 40 1300 700]);
-for i = 1:nCalExp
-    det = surf29.calibDetails(i);
-    otm30 = det.otm(abs(det.otm.x) <= 30, :);
-    xLine = linspace(min(otm30.x), max(otm30.x), 60)';
-    chiLine = xLine / (det.sigmaATM * sqrt(det.t));
-
-    ivAdd = det.sigmaATM * additive_implied_vol(chiLine, etaStar, kStar, 0.5, 'chi');
-    ivSlc = det.sigmaATM * additive_implied_vol(chiLine, slice_a5.slices.eta(i), slice_a5.slices.k(i), 0.5, 'chi');
-    pLevy = bachelier_lewis_fft(xLine, det.t, levy_a5.sigmaHat, levy_a5.etaHat*sqrt(det.t), ...
-        levy_a5.kHat/det.t, 0.5, det.B0, struct('optType', 'OTM'));
-    otTypes = repmat("C", size(xLine)); otTypes(xLine < 0) = "P";
-    ivLevy = bachelier_implied_vol(pLevy, xLine, det.t, det.B0, otTypes);
-
-    subplot(2, 4, i); hold on; grid on;
-    plot(otm30.x, otm30.IV, 'r-',  'LineWidth', 1.6, 'DisplayName', 'Market');
-    plot(xLine, ivAdd,      'b.',  'MarkerSize', 8,   'DisplayName', 'Additive Bach.');
-    plot(xLine, ivSlc,      'g-.', 'LineWidth', 1.3, 'DisplayName', 'Slice-by-Slice');
-    plot(xLine, ivLevy,     'k--', 'LineWidth', 1.3, 'DisplayName', 'Levy Bach.');
-    xlim([-30, 30]); xlabel('x [USD]'); ylabel('$\mathcal{I}_t(x)$', 'Interpreter', 'latex');
-    title(sprintf('%s (t=%.2f)', det.code, det.t));
-    if i == 1
-        legend('Location', 'best');
-    end
-end
-sgtitle('Volatility Smiles: Market vs Additive, Slice-by-Slice & Levy Bachelier (\alpha=1/2)');
-save_project_figure(fig10c, 'fig_x_benchmarks_smiles.png');
-
 % 4) Numerical verification of non-vanishing increment CF for alpha = 0 as |u| -> inf
 V1_chk = interp_total_variance(monTimesDEC20(1), surf29.calibExpiries.t, (surf29.calibExpiries.sigmaATM/cal29_a0.I0).^2 .* surf29.calibExpiries.t);
 V2_chk = interp_total_variance(monTimesDEC20(2), surf29.calibExpiries.t, (surf29.calibExpiries.sigmaATM/cal29_a0.I0).^2 .* surf29.calibExpiries.t);
@@ -670,14 +443,7 @@ fprintf('  alpha = 0  : |phi_{t2}(u)/phi_{t1}(u)| at u=1000 is %.6f vs theoretic
 fprintf('  alpha = 1/2: |phi_{t2}(u)/phi_{t1}(u)| at u=1000 is %.3e (exponential decay -> smooth density)\n', ...
     absInc_a5(end));
 
-fig10d = figure('Name', 'Point x: Increment CF Decay (alpha=0 vs alpha=1/2)', 'Position', [80 80 720 420]);
-semilogx(uDecay, absInc_a0, 'r-', 'LineWidth', 1.8, 'DisplayName', '\alpha = 0 (VG): |\phi_{t_{j+1}}(u)/\phi_{t_j}(u)|'); hold on;
-yline(limit_a0, 'r--', 'LineWidth', 1.3, 'DisplayName', sprintf('Asymptotic limit (V_1/V_2)^{1/k} = %.4f', limit_a0));
-semilogx(uDecay, absInc_a5, 'b-', 'LineWidth', 1.8, 'DisplayName', '\alpha = 1/2 (NIG): |\phi_{t_{j+1}}(u)/\phi_{t_j}(u)|');
-grid on; xlabel('|u|'); ylabel('|\phi_{t_{j+1}}(u) / \phi_{t_j}(u)|');
-title('Increment Characteristic Function Decay: \alpha = 0 (Atom) vs \alpha = 1/2');
-legend('Location', 'best');
-save_project_figure(fig10d, 'fig_x_alpha0_cf_decay.png');
+plot_benchmarks(surf29, cal29, cal29_a0, levy_a5, levy_a0, slice_a5, uDecay, absInc_a0, limit_a0, absInc_a5);
 
 %% ========================================================================
 %  POINT xi [Facultative]: CME October 2020 Calendar-Month Average (Roll)
@@ -768,40 +534,6 @@ fprintf('  DeltaRMSE : mean = %.5f USD (%.2f cents), median = %.5f USD, p95 = %.
 expJun20 = datetime(2020, 5, 14);
 expSep20 = datetime(2020, 8, 17);
 
-% Plot 1: Spread of option-implied rates over EFFR (cf. Fig. 1)
-fig12a = figure('Name', 'Point xii: Implied Rate Spreads (cf. Fig. 1)', 'Position', [80 80 900 420]);
-yyaxis left;
-plot(dTbl.Date, dTbl.SpreadFirstBps, 'b.-', 'LineWidth', 1.3, 'DisplayName', 'First expiry spread [bps]');
-ylabel('First expiry spread over EFFR [bps]');
-yyaxis right;
-plot(dTbl.Date, dTbl.SpreadRestBps, 'gs--', 'LineWidth', 1.2, 'MarkerSize', 4, 'DisplayName', 'Avg remaining expiries [bps]');
-ylabel('Average remaining expiries spread [bps]');
-xline(expJun20, 'k:', 'JUN20 exp', 'LineWidth', 1.2);
-xline(expSep20, 'k:', 'SEP20 exp', 'LineWidth', 1.2);
-grid on; xlabel('Value Date');
-title('Option-Implied Discount Rate Spread over EFFR (cf. Fig. 1)');
-legend('Location', 'northwest');
-save_project_figure(fig12a, 'fig_xii_rate_spreads.png');
-
-% Plot 2: Evolution of eta and k over time (cf. Figs. 2-3)
-fig12b = figure('Name', 'Point xii: Evolution of eta and k (cf. Figs. 2-3)', 'Position', [80 80 900 560]);
-subplot(2, 1, 1); hold on; grid on;
-plot(dTbl.Date, dTbl.eta, 'b.-', 'LineWidth', 1.4);
-xline(expJun20, 'k--', 'JUN20 exp'); xline(expSep20, 'k--', 'SEP20 exp');
-ylabel('\eta'); title('Calibrated \eta Across Value Dates (cf. Fig. 2)');
-
-subplot(2, 1, 2); hold on; grid on;
-plot(dTbl.Date, dTbl.k, 'r.-', 'LineWidth', 1.4);
-xline(expJun20, 'k--', 'JUN20 exp'); xline(expSep20, 'k--', 'SEP20 exp');
-xlabel('Value Date'); ylabel('k'); title('Calibrated k Across Value Dates (cf. Fig. 3)');
-save_project_figure(fig12b, 'fig_xii_params_evolution.png');
-
-% Plot 3: Parameter stability DeltaRMSE (cf. Fig. 4)
-fig12c = figure('Name', 'Point xii: Parameter Stability DeltaRMSE (cf. Fig. 4)', 'Position', [80 80 900 400]);
-plot(dTbl.Date(2:end), dTbl.DeltaRMSE(2:end) * 100, 'b.-', 'LineWidth', 1.3); hold on;
-xline(expJun20, 'k--', 'JUN20 exp'); xline(expSep20, 'k--', 'SEP20 exp');
-grid on; xlabel('Value Date'); ylabel('\Delta RMSE [cents]');
-title('1-Day Parameter Stability: \Delta RMSE using Previous Day (\eta, k) (cf. Fig. 4)');
-save_project_figure(fig12c, 'fig_xii_delta_rmse.png');
+plot_multi_date(dTbl, expJun20, expSep20);
 
 print_table_separator('ALL PROJECT SECTIONS COMPLETED SUCCESSFULLY');
