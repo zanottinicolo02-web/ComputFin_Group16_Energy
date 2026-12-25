@@ -19,9 +19,9 @@ for i = 1:numel(EE)
 end
 
 fig6a = figure('Name', 'Point vi: Objective Function in (eta, ln k) Plane', 'Position', [80 80 760 540]);
-contourf(EE, LL, log10(Z_rmse), 28, 'LineColor', 'none'); colorbar; hold on;
+contourf(EE, LL, log10(Z_rmse), 28, 'LineColor', 'none', 'HandleVisibility', 'off'); colorbar; hold on;
 contour(EE, LL, Z_rmse, [calRes.rmseFinal*1.05, calRes.rmseFinal*1.2, calRes.rmseFinal*1.5, ...
-    calRes.rmseFinal*2, calRes.rmseFinal*3], 'w-', 'LineWidth', 0.9, 'ShowText', 'on');
+    calRes.rmseFinal*2, calRes.rmseFinal*3], 'w-', 'LineWidth', 0.9, 'ShowText', 'on', 'HandleVisibility', 'off');
 plot(etaStar, log(kStar), 'rp', 'MarkerSize', 14, 'MarkerFaceColor', 'r', 'DisplayName', 'Calibrated optimum');
 markers = {'go','cs','md','ko'};
 for s = 1:nStarts
