@@ -12,11 +12,11 @@ ylabel('First expiry spread over EFFR [bps]');
 yyaxis right;
 plot(dTbl.Date, dTbl.SpreadRestBps, 'gs--', 'LineWidth', 1.2, 'MarkerSize', 4, 'DisplayName', 'Avg remaining expiries [bps]');
 ylabel('Average remaining expiries spread [bps]');
-xline(expJun20, 'k:', 'JUN20 exp', 'LineWidth', 1.2);
-xline(expSep20, 'k:', 'SEP20 exp', 'LineWidth', 1.2);
+xline(expJun20, 'k:', 'JUN20 exp', 'LineWidth', 1.2, 'HandleVisibility', 'off');
+xline(expSep20, 'k:', 'SEP20 exp', 'LineWidth', 1.2, 'HandleVisibility', 'off');
 grid on; xlabel('Value Date');
 title('Option-Implied Discount Rate Spread over EFFR (cf. Fig. 1)');
-legend('Location', 'northwest');
+legend('Location', 'north');
 save_project_figure(fig12a, 'fig_xii_rate_spreads.png');
 
 % Plot 2: Evolution of eta and k over time (cf. Figs. 2-3)
