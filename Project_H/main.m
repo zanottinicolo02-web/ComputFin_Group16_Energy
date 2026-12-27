@@ -331,7 +331,8 @@ fprintf('  Max |MC - Exact| : %.5f USD (max |z-score| = %.2f)\n', max(abs(mcPric
 fprintf('  Sample E[f_T] = %+.5f (exact 0), Sample Std(f_T) = %.4f (exact %.4f)\n', ...
     mean(fT_DEC20), std(fT_DEC20), sqrt(totalVar_calib(idxDEC20) * (1 + kStar * etaStar^2)));
 
-plot_mc_repricing(dec20OTM30.x, exactDEC20, mcPrices, mcSE, zCrit95, inCI);
+plot_mc_repricing(surf29.calibExpiries.t, totalVar_calib, monTimesDEC20, mcInfoDEC20.VGrid, ...
+    dec20OTM30.x, exactDEC20, mcPrices, mcSE, zCrit95, inCI);
 
 %% ========================================================================
 %  POINT viii: Average Price Call on DEC20 Futures (with Control Variate)
