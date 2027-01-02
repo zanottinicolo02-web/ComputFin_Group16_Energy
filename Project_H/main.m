@@ -1,6 +1,8 @@
 %% ========================================================================
-%  Project 8: Additive Bachelier Model — Cascade Calibration & Average
-%             Price Options (WTI Crude Oil)
+%  Project H (Project 8): Additive Bachelier Model — Cascade Calibration
+%                         & Average Price Options (WTI Crude Oil)
+%  Group 16: Carlo Cirilli, Lukas Grinsvall, Federico Boschi,
+%            Ravan Goler, Nicolo Zanotti (Computational Finance 2026/2027)
 %  Reference: Baviera & Massaria (2026), J. Comput. Appl. Math. 487:117741
 %  ========================================================================
 %  Each section below corresponds to one point (i - xii) of Project_8.pdf.
